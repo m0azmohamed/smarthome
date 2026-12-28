@@ -1,0 +1,1871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Smart Home — Architectural 3D Twin + Gemini AI</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --card: #1e293b;
+    --border: #334155;
+    --ink: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --gemini: #818cf8;
+    --warm: #facc15;
+    --ok: #22c55e;
+    --bad: #ef4444;
+    --room: #1b2638;
+    --ron: #5c4d14;
+    --wall: #93c5fd;
+    --base: #2a241d;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body { background: var(--bg); color: var(--ink); min-height: 100vh; padding: 12px; }
+
+  .topbar {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 12px 14px; margin-bottom: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .badge {
+    font-size: 0.72rem; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    background: #d97706; color: #fff; letter-spacing: .04em; white-space: nowrap;
+  }
+  .badge.live { background: var(--ok); }
+  .brand h1 { font-size: 1.02rem; font-weight: 700; }
+  .brand small { color: var(--muted); font-size: 0.76rem; display: block; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .btn {
+    background: var(--card); color: var(--ink); border: 1px solid var(--border);
+    padding: 7px 11px; border-radius: 9px; cursor: pointer; font-weight: 600;
+    font-size: 0.8rem; transition: .15s; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.active { background: var(--accent); color: #0b1120; border-color: var(--accent); }
+  .btn.ai-btn { background: linear-gradient(135deg, #4f46e5, #0ea5e9); color: #fff; border-color: transparent; }
+  .btn.ai-btn:hover { filter: brightness(1.1); }
+  .btn.on-btn { background: rgba(250, 204, 21, 0.2); border-color: var(--warm); color: #fef08a; }
+  .btn.danger { border-color: var(--bad); color: #fecaca; }
+  .btn.listening { background: var(--bad); border-color: #fca5a5; color: #fff; animation: micPulse 1s infinite; }
+  @keyframes micPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,.65); } 50% { box-shadow: 0 0 0 10px rgba(239,68,68,0); } }
+
+  .topic-input, .ai-input, .ai-select {
+    background: #0f172a; border: 1px solid var(--border); color: var(--ink);
+    border-radius: 8px; padding: 7px 10px; font-size: 0.8rem; outline: none;
+  }
+  .topic-input:focus, .ai-input:focus, .ai-select:focus { border-color: var(--accent); }
+  .topic-input { width: 145px; }
+
+  .alert-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 12px;
+    background: rgba(239, 68, 68, 0.2); border: 1px solid var(--bad); color: #fecaca;
+    padding: 11px 14px; border-radius: 12px; margin-bottom: 12px; font-weight: 600; font-size: 0.88rem;
+    animation: alertPulse 1.1s infinite;
+  }
+  .alert-banner.show { display: flex; }
+  @keyframes alertPulse { 0%,100% { border-color: #ef4444; } 50% { border-color: #fca5a5; } }
+
+  .layout { display: grid; grid-template-columns: 1.5fr 1fr; gap: 12px; }
+  @media (max-width: 1020px) { .layout { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 13px; display: flex; flex-direction: column; gap: 11px;
+  }
+  .panel-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+    font-size: 0.76rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+  }
+
+  .ai-card {
+    background: linear-gradient(180deg, rgba(79,70,229,0.12), rgba(15,23,42,0.85));
+    border: 1px solid rgba(129, 140, 248, 0.45);
+    border-radius: 13px; padding: 12px; display: flex; flex-direction: column; gap: 9px;
+  }
+  .ai-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ai-title { font-weight: 700; font-size: 0.92rem; color: #c7d2fe; display: flex; align-items: center; gap: 6px; }
+  .ai-config { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ai-config .ai-input { flex: 1; min-width: 140px; }
+  .ai-chat {
+    background: #090e1a; border: 1px solid var(--border); border-radius: 10px;
+    padding: 9px; height: 135px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px;
+    font-size: 0.82rem; line-height: 1.4;
+  }
+  .msg { padding: 7px 10px; border-radius: 9px; max-width: 92%; word-wrap: break-word; }
+  .msg.user { align-self: flex-end; background: #1e3a5f; color: #e0f2fe; }
+  .msg.bot { align-self: flex-start; background: #1e293b; color: #f1f5f9; border: 1px solid #334155; }
+  .msg.sys { align-self: center; background: transparent; color: var(--muted); font-size: 0.74rem; padding: 2px 6px; }
+  .ai-input-row { display: flex; gap: 6px; align-items: center; }
+  .ai-input-row .ai-input { flex: 1; padding: 10px 12px; font-size: 0.88rem; }
+  .mic-btn { padding: 10px 14px; font-size: 0.9rem; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    background: rgba(30, 41, 59, 0.9); color: #cbd5e1; border: 1px solid var(--border);
+    padding: 5px 9px; border-radius: 999px; font-size: 0.74rem; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--gemini); color: #fff; }
+  .https-warn {
+    display: none; font-size: 0.74rem; color: #fde68a; background: rgba(217, 119, 6, 0.16);
+    border: 1px solid rgba(217, 119, 6, 0.45); border-radius: 8px; padding: 7px 9px;
+  }
+  .https-warn.show { display: block; }
+
+  .views-wrap { display: grid; gap: 12px; grid-template-columns: 1fr; }
+  .views-wrap.split { grid-template-columns: 1.2fr 1fr; }
+  @media (max-width: 780px) { .views-wrap.split { grid-template-columns: 1fr; } }
+
+  #view3dWrap {
+    position: relative; width: 100%; height: 470px; border-radius: 12px;
+    overflow: hidden; border: 1px solid var(--border);
+    background: radial-gradient(circle at 50% 25%, #1c2c4a 0%, #090e1a 100%);
+    transition: background .4s ease;
+  }
+  #view3dWrap.day-sky {
+    background: linear-gradient(180deg, #60a5fa 0%, #bae6fd 58%, #e0f2fe 100%);
+  }
+  @media (max-width: 640px) { #view3dWrap { height: 340px; } }
+  #view3dWrap canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  #view3dWrap canvas:active { cursor: grabbing; }
+  .cam-pills { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; gap: 6px; z-index: 5; pointer-events: none; flex-wrap: wrap; }
+  .cam-group { display: flex; gap: 6px; pointer-events: auto; flex-wrap: wrap; }
+  .cam-pill {
+    background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(8px);
+    color: var(--ink); border: 1px solid rgba(148,163,184,.35);
+    padding: 5px 10px; border-radius: 8px; font-size: 0.74rem; font-weight: 600; cursor: pointer;
+    transition: .15s;
+  }
+  .cam-pill:hover { border-color: var(--accent); background: rgba(15, 23, 42, 0.92); }
+  .cam-pill.active-pill { background: var(--accent); color: #0b1120; border-color: var(--accent); }
+  .hint3d {
+    position: absolute; bottom: 8px; left: 8px; right: 8px; pointer-events: none;
+    display: flex; justify-content: space-between; font-size: 0.73rem; color: #e2e8f0;
+    background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(6px); padding: 6px 10px; border-radius: 8px;
+  }
+
+  #view2dWrap {
+    background: #0f172a; border: 1px solid var(--border); border-radius: 12px; padding: 8px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  svg.plan { width: 100%; max-height: 455px; height: auto; display: block; touch-action: manipulation; }
+  .base { fill: var(--base); }
+  .room { fill: var(--room); cursor: pointer; transition: fill .25s; }
+  .room:hover { stroke: var(--accent); stroke-width: 2; }
+  .room.on { fill: var(--ron); }
+  .room.gas-danger { fill: rgba(239, 68, 68, 0.36); }
+  .glow { fill: var(--warm); opacity: 0; transition: opacity .3s; pointer-events: none; }
+  .glow.on { opacity: .34; }
+  .gas-halo { fill: #ef4444; opacity: 0; pointer-events: none; }
+  .gas-halo.on { animation: gasPulse 0.9s infinite; }
+  @keyframes gasPulse { 0%,100% { opacity: .12; } 50% { opacity: .48; } }
+  .wall { fill: none; stroke: var(--wall); stroke-width: 5; stroke-linecap: square; }
+  .part { stroke-width: 3.5; }
+  .lbl { font-size: 13px; fill: #e2e8f0; text-anchor: middle; font-weight: 600; pointer-events: none; }
+  .sublbl { font-size: 11px; fill: var(--muted); text-anchor: middle; pointer-events: none; }
+  .sm { font-size: 10px; fill: var(--muted); pointer-events: none; }
+  .leaf { fill: none; stroke-width: 5.5; stroke-linecap: round; }
+  .hit { fill: none; stroke: transparent; stroke-width: 26; cursor: pointer; }
+  #svgDoor, #svgWin { transition: transform .55s ease; }
+  #svgDoor { transform-origin: 110px 350px; }
+  #svgDoor.open { transform: rotate(-90deg); }
+  #svgWin { transform-origin: 310px 350px; }
+  #svgWin.open { transform: rotate(-75deg); }
+  .wave { fill: none; stroke: var(--accent); stroke-width: 2.2; opacity: 0; }
+  #svgPir.on .wave { animation: pirPulse 1s infinite; }
+  #svgPir.on .w2 { animation-delay: .3s; }
+  @keyframes pirPulse { 0%,100% { opacity: .1; } 50% { opacity: 1; } }
+  #svgPg { fill: var(--warm); opacity: 0; transition: opacity .3s; }
+  #svgPg.on { opacity: .55; }
+
+  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  @media (max-width: 520px) { .metrics { grid-template-columns: repeat(2, 1fr); } }
+  .k {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 9px; font-size: 0.72rem; color: var(--muted);
+  }
+  .k b { display: block; font-size: 0.95rem; color: var(--ink); margin-top: 2px; }
+  .k.alert-k { border-color: var(--bad); background: rgba(239, 68, 68, 0.16); }
+  .k.alert-k b { color: #fca5a5; }
+
+  .ctrl-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+  .lcd-box {
+    background: #072217; border: 2px solid #164e36; color: #7dff9b;
+    padding: 9px 11px; border-radius: 10px;
+    font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 0.83rem;
+    line-height: 1.4; white-space: pre; overflow-x: auto;
+    box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.55);
+  }
+
+  .demo-card {
+    background: var(--card); border: 1px dashed var(--accent);
+    border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .demo-card label { font-size: 0.76rem; color: var(--muted); display: block; }
+  .demo-card input[type=range] { width: 100%; accent-color: var(--accent); margin-top: 3px; cursor: pointer; }
+  .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <span id="modeBadge" class="badge">DEMO MODE</span>
+    <div>
+      <h1>Smart Home — Architectural 3D + Gemini AI</h1>
+      <small id="connStatus">Using local simulator until ESP32 connects via MQTT</small>
+    </div>
+  </div>
+  <div class="toolbar">
+    <button id="btnView3D" class="btn active" onclick="setView('3d')">3D</button>
+    <button id="btnView2D" class="btn" onclick="setView('2d')">2D</button>
+    <button id="btnViewSplit" class="btn" onclick="setView('split')">Split</button>
+    <input id="topicId" class="topic-input" value="smart_home_2026" title="Match TOPIC_ID in sketch.ino">
+    <button class="btn" onclick="connectMqtt()">Sync MQTT</button>
+  </div>
+</div>
+
+<div id="gasBanner" class="alert-banner">
+  <span id="gasBannerText">GAS LEAK DETECTED IN KITCHEN — Auto-Ventilation Opened Door &amp; Window!</span>
+  <button id="muteBtn" class="btn danger" onclick="muteBuzzer()">Mute Siren</button>
+</div>
+
+<div class="layout">
+  <!-- Left Column: Architectural 3D/2D Twin + Gemini Assistant -->
+  <div class="panel">
+    <div class="panel-head">
+      <span>Architectural 3D Cutaway Villa &amp; Floor Plan</span>
+      <span>Tap room, door, or window to control</span>
+    </div>
+
+    <div id="viewsWrap" class="views-wrap">
+      <!-- 3D Cutaway View -->
+      <div id="view3dWrap">
+        <div class="cam-pills">
+          <div class="cam-group">
+            <button class="cam-pill" onclick="setCamera('iso')">Isometric</button>
+            <button class="cam-pill" onclick="setCamera('top')">Top-Down</button>
+            <button class="cam-pill" onclick="setCamera('front')">Front Porch</button>
+            <button class="cam-pill" onclick="setCamera('interior')">Interior</button>
+          </div>
+          <div class="cam-group">
+            <button id="btnNight" class="cam-pill active-pill" onclick="setTimeOfDay('night')">Night</button>
+            <button id="btnDay" class="cam-pill" onclick="setTimeOfDay('day')">Day</button>
+          </div>
+        </div>
+        <div id="threeMount" style="width:100%;height:100%;"></div>
+        <div class="hint3d">
+          <span>Drag to orbit • Scroll/pinch zoom • Click any room, door, or window</span>
+          <span id="hoverTip">Ready</span>
+        </div>
+      </div>
+
+      <!-- 2D Animated Floor Plan -->
+      <div id="view2dWrap" class="hidden">
+        <svg class="plan" viewBox="0 0 500 455" role="img" aria-label="Interactive floor plan">
+          <rect class="base" width="500" height="455" rx="10"/>
+
+          <rect id="r0" class="room" x="50" y="200" width="200" height="150"/>
+          <rect id="r1" class="room" x="50" y="50" width="200" height="150"/>
+          <rect id="r2" class="room" x="250" y="200" width="200" height="150"/>
+          <rect id="r3" class="room" x="250" y="50" width="200" height="150"/>
+
+          <circle id="g0" class="glow" cx="150" cy="275" r="92"/>
+          <circle id="g1" class="glow" cx="150" cy="125" r="92"/>
+          <circle id="g2" class="glow" cx="350" cy="275" r="92"/>
+          <circle id="g3" class="glow" cx="350" cy="125" r="92"/>
+          <circle id="gasHalo" class="gas-halo" cx="395" cy="255" r="68"/>
+
+          <path class="wall" d="M50 350V50H450V350M50 350H110M190 350H310M410 350H450"/>
+          <path class="wall part" d="M50 200H170M240 200H290M360 200H450M250 50V260M250 330V350"/>
+
+          <text class="lbl" x="150" y="295">Living Room</text>
+          <text id="t0" class="sublbl" x="150" y="313">OFF</text>
+          <text class="lbl" x="150" y="145">Bedroom</text>
+          <text id="t1" class="sublbl" x="150" y="163">OFF</text>
+          <text class="lbl" x="350" y="295">Kitchen</text>
+          <text id="t2" class="sublbl" x="350" y="313">OFF</text>
+          <text class="lbl" x="350" y="145">Bathroom</text>
+          <text id="t3" class="sublbl" x="350" y="163">OFF</text>
+
+          <circle id="gasDot" cx="415" cy="228" r="8" fill="#22c55e" stroke="#0f172a" stroke-width="2"/>
+          <text id="gasSvgTxt" class="sm" x="405" y="248" text-anchor="middle">MQ-2: Safe</text>
+
+          <rect x="60" y="205" width="100" height="18" rx="3" fill="#072217" stroke="#164e36"/>
+          <text id="tvt" x="110" y="218" font-size="11" text-anchor="middle" fill="#7dff9b">--</text>
+          <text class="sm" x="110" y="236" text-anchor="middle">Smart TV (LCD)</text>
+
+          <rect id="mer" x="72" y="128" width="8" height="2" rx="2" fill="#38bdf8"/>
+          <rect x="70" y="70" width="12" height="60" rx="6" fill="none" stroke="#94a3b8" stroke-width="2"/>
+          <text id="tt" x="92" y="105" font-size="15" font-weight="700" fill="#f1f5f9">--</text>
+          <text class="sm" x="70" y="146">Temp</text>
+
+          <g id="svgDoor">
+            <line class="leaf" x1="110" y1="350" x2="190" y2="350" stroke="#f97316"/>
+            <line class="hit" x1="110" y1="350" x2="190" y2="350"/>
+          </g>
+          <g id="svgWin">
+            <line class="leaf" x1="310" y1="350" x2="410" y2="350" stroke="#38bdf8"/>
+            <line class="hit" x1="310" y1="350" x2="410" y2="350"/>
+          </g>
+          <rect x="104" y="344" width="12" height="12" fill="var(--wall)"/>
+          <rect x="304" y="344" width="12" height="12" fill="var(--wall)"/>
+
+          <rect x="70" y="372" width="140" height="52" rx="5" fill="none" stroke="#64748b" stroke-dasharray="4 3"/>
+          <g id="svgPir" transform="translate(115 388)">
+            <circle r="6" fill="#38bdf8"/>
+            <path class="wave" d="M-14 6a14 14 0 0 0 28 0"/>
+            <path class="wave w2" d="M-22 8a22 22 0 0 0 44 0"/>
+          </g>
+          <circle id="svgPg" cx="175" cy="388" r="34"/>
+          <circle cx="175" cy="388" r="7" fill="#facc15"/>
+          <text class="sm" x="115" y="418" text-anchor="middle">PIR</text>
+          <text class="sm" x="175" y="418" text-anchor="middle">Porch LED</text>
+
+          <rect x="215" y="346" width="28" height="9" rx="2" fill="var(--wall)"/>
+          <circle cx="222" cy="350" r="3" fill="var(--base)"/>
+          <circle cx="236" cy="350" r="3" fill="var(--base)"/>
+          <text class="sm" x="249" y="372">HC-SR04</text>
+          <line x1="229" y1="358" x2="229" y2="444" stroke="#64748b" stroke-dasharray="3 4"/>
+          <line x1="209" y1="390" x2="249" y2="390" stroke="#ef4444" stroke-dasharray="3 2"/>
+          <text class="sm" x="254" y="394" fill="#fca5a5">15 cm</text>
+          <g id="svgVis" transform="translate(229 440)" style="display:none;">
+            <circle r="9" fill="#22c55e" stroke="#0f172a" stroke-width="2"/>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Gemini Voice & Text Smart Home Assistant -->
+    <div class="ai-card">
+      <div class="ai-header">
+        <div class="ai-title">✦ Gemini Voice &amp; Text Control</div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <select id="voiceLang" class="ai-select" title="Microphone language">
+            <option value="en-US">Mic: English</option>
+            <option value="ar-EG">Mic: عربي (مصري)</option>
+          </select>
+          <select id="geminiModel" class="ai-select" title="Gemini API Model">
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Free)</option>
+            <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+            <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+            <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+          </select>
+          <button id="ttsToggle" class="btn on-btn" onclick="toggleTts()">Speak: ON</button>
+        </div>
+      </div>
+
+      <div class="ai-config">
+        <input id="apiKeyInput" type="password" class="ai-input" placeholder="Paste free Google AI Studio API Key (saved only in this browser)">
+        <button class="btn" onclick="saveApiKey()">Save Key</button>
+      </div>
+
+      <div id="httpsWarn" class="https-warn">
+        Microphone access requires <b>HTTPS</b> (like Cloudflare Drop or GitHub Pages) in Chrome/Edge. Text commands work anywhere.
+      </div>
+
+      <div id="aiChat" class="ai-chat">
+        <div class="msg sys">Paste your free Google AI Studio key above, then tap Speak or type a command (English or Arabic).</div>
+      </div>
+
+      <div class="chips">
+        <span class="chip" onclick="runQuickPrompt('Bedtime mode: close the door and window, turn off all lights except the bedroom')">Bedtime mode</span>
+        <span class="chip" onclick="runQuickPrompt('Is the kitchen safe right now and what is the room temperature?')">House safety check</span>
+        <span class="chip" onclick="runQuickPrompt('Open the front door and turn on the living room and kitchen lights')">Welcome home</span>
+        <span class="chip" onclick="runQuickPrompt('اقفل الباب والشباك واطفي كل الأنوار')">اقفل كل حاجة</span>
+      </div>
+
+      <div class="ai-input-row">
+        <button id="micBtn" class="btn ai-btn mic-btn" onclick="toggleMic()">🎤 Speak</button>
+        <input id="aiPrompt" type="text" class="ai-input" placeholder="Ask or command your house..." onkeydown="if(event.key==='Enter') sendAiPrompt()">
+        <button id="sendAiBtn" class="btn ai-btn" onclick="sendAiPrompt()">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Column: Telemetry, Manual Controls, LCD & Demo Sliders -->
+  <div class="panel">
+    <div class="panel-head"><span>Live Sensor Telemetry</span></div>
+
+    <div class="metrics">
+      <div class="k">Temperature<b id="v-t">25.0 °C</b></div>
+      <div class="k">Door Distance<b id="v-d">none</b></div>
+      <div class="k" id="gasCard">Kitchen Gas<b id="v-g">400 ppm</b></div>
+      <div class="k">Porch Motion<b id="v-p">Clear</b></div>
+      <div class="k">Front Door<b id="v-door">CLOSED</b></div>
+      <div class="k">Window<b id="v-win">CLOSED</b></div>
+    </div>
+
+    <div class="ctrl-grid">
+      <button id="btnL0" class="btn" onclick="toggleRoom(0)">Living Room: OFF</button>
+      <button id="btnL1" class="btn" onclick="toggleRoom(1)">Bedroom: OFF</button>
+      <button id="btnL2" class="btn" onclick="toggleRoom(2)">Kitchen: OFF</button>
+      <button id="btnL3" class="btn" onclick="toggleRoom(3)">Bathroom: OFF</button>
+      <button id="btnDoor" class="btn" onclick="toggleDoor()">Front Door: CLOSED</button>
+      <button id="btnWin" class="btn" onclick="toggleWin()">Window: CLOSED</button>
+    </div>
+    <button class="btn danger" onclick="allLightsOff()">All Room Lights Off</button>
+
+    <div>
+      <div class="panel-head" style="margin-bottom:6px;"><span>LCD 20×4 Mirror (Smart TV)</span></div>
+      <div id="lcdMirror" class="lcd-box">SMART HOME 25.0C    
+Door:CLOSED Dist:>99
+Window:CLOSED PIR:0 
+Porch:OFF Lgt:0/4   </div>
+    </div>
+
+    <div id="demoBox" class="demo-card">
+      <div class="row-between">
+        <strong style="font-size:0.82rem;">Built-in Demo Simulator</strong>
+        <button id="demoToggleBtn" class="btn" onclick="toggleDemoOverride()">Active (No ESP32)</button>
+      </div>
+      <label>
+        Temperature: <strong id="dt">25.0 °C</strong>
+        <input type="range" id="st" min="10" max="45" step="0.5" value="25">
+      </label>
+      <label>
+        Ultrasonic Distance at Door: <strong id="dd">100 cm (clear)</strong>
+        <input type="range" id="sd" min="3" max="100" value="100">
+      </label>
+      <label>
+        Kitchen Gas / Smoke (MQ-2): <strong id="dg">400 ppm (Safe)</strong>
+        <input type="range" id="sg" min="200" max="5000" step="50" value="400">
+      </label>
+      <button class="btn active" onclick="demoWavePir()">Wave Hand at Porch (PIR — 10s hold)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get('topic')) $('topicId').value = urlParams.get('topic');
+
+let S = { t: 25.0, d: 999, p: 0, porch: 0, door: 0, win: 0, l: [1, 0, 1, 0], g: 400, ga: 0, bm: 0, seq: 0 };
+let mqttClient = null;
+let espOnline = false;
+let lastEspPacket = 0;
+let forceDemo = false;
+
+let cmdSeq = 0;
+let pendingSeq = 0;
+let pendingUntil = 0;
+let lastClickMs = 0;
+let demoTimers = { pirUntil: 0, porchUntil: 0, doorUntil: 0, doorAuto: false, prevGasAlert: false };
+
+function useDemo() { return forceDemo || !espOnline; }
+
+function getTopicPrefix() {
+  const id = $('topicId').value.trim() || 'smart_home_2026';
+  return `smarthome/${id}`;
+}
+
+function connectMqtt() {
+  if (mqttClient) {
+    try { mqttClient.removeAllListeners(); mqttClient.end(true); } catch (e) {}
+  }
+  espOnline = false;
+  pendingSeq = 0;
+  updateBadge();
+  const prefix = getTopicPrefix();
+  $('connStatus').textContent = `Connecting to broker.emqx.io (${prefix})...`;
+
+  mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+    clientId: 'sh_web_' + Math.random().toString(16).slice(2, 10),
+    clean: true,
+    reconnectPeriod: 2500
+  });
+
+  mqttClient.on('connect', () => {
+    mqttClient.subscribe(`${prefix}/state`);
+    $('connStatus').textContent = `Broker connected — waiting for Wokwi ESP32 on ${prefix}`;
+  });
+
+  mqttClient.on('message', (topic, payload) => {
+    try {
+      const data = JSON.parse(payload.toString());
+      if (typeof data.t !== 'number' || !Array.isArray(data.l)) return;
+
+      lastEspPacket = Date.now();
+      espOnline = true;
+      updateBadge();
+      if (forceDemo) return;
+
+      const pktSeq = typeof data.seq === 'number' ? data.seq : 0;
+      if (pendingSeq > 0 && pktSeq < pendingSeq && Date.now() < pendingUntil) return;
+      if (pktSeq >= pendingSeq) pendingSeq = 0;
+
+      S = {
+        t: data.t, d: data.d, p: data.p, porch: data.porch,
+        door: data.door, win: data.win, l: data.l,
+        g: typeof data.g === 'number' ? data.g : 400,
+        ga: data.ga ? 1 : 0, bm: data.bm ? 1 : 0, seq: pktSeq
+      };
+      render2D();
+    } catch (e) {}
+  });
+}
+
+function updateBadge() {
+  const badge = $('modeBadge');
+  if (espOnline && !forceDemo) {
+    badge.textContent = 'LIVE (ESP32)';
+    badge.className = 'badge live';
+    $('connStatus').textContent = `Synced live with Wokwi ESP32 • ${getTopicPrefix()}`;
+    $('demoToggleBtn').textContent = 'Switch to Local Demo';
+  } else {
+    badge.textContent = 'DEMO MODE';
+    badge.className = 'badge';
+    $('demoToggleBtn').textContent = espOnline ? 'Return to Live ESP32' : 'Active (No ESP32)';
+  }
+}
+
+function toggleDemoOverride() {
+  if (!espOnline) return;
+  forceDemo = !forceDemo;
+  updateBadge();
+}
+
+function canTrigger() {
+  const now = Date.now();
+  if (now - lastClickMs < 160) return false;
+  lastClickMs = now;
+  return true;
+}
+
+function sendCmd(cmd) {
+  if (mqttClient && mqttClient.connected && !forceDemo) {
+    cmdSeq += 1;
+    pendingSeq = cmdSeq;
+    pendingUntil = Date.now() + 2800;
+    mqttClient.publish(`${getTopicPrefix()}/cmd`, `${cmd}#${cmdSeq}`);
+  }
+}
+
+function setRoomState(idx, on) {
+  const val = on ? 1 : 0;
+  S.l[idx] = val;
+  render2D();
+  if (!useDemo()) sendCmd(`led:${idx}:${val}`);
+}
+
+function setDoorState(open) {
+  const val = open ? 1 : 0;
+  S.door = val;
+  demoTimers.doorAuto = false;
+  render2D();
+  if (!useDemo()) sendCmd(`door:${val}`);
+}
+
+function setWinState(open) {
+  const val = open ? 1 : 0;
+  S.win = val;
+  render2D();
+  if (!useDemo()) sendCmd(`win:${val}`);
+}
+
+function setAllLightsState(on) {
+  const val = on ? 1 : 0;
+  S.l = [val, val, val, val];
+  render2D();
+  if (!useDemo()) {
+    if (val === 0) sendCmd('alloff:1');
+    else for (let i = 0; i < 4; i++) sendCmd(`led:${i}:1`);
+  }
+}
+
+function setMuteBuzzer() {
+  S.bm = 1;
+  render2D();
+  if (!useDemo()) sendCmd('mute:1');
+}
+
+function toggleRoom(i) { if (canTrigger()) setRoomState(i, !S.l[i]); }
+function toggleDoor()  { if (canTrigger()) setDoorState(!S.door); }
+function toggleWin()   { if (canTrigger()) setWinState(!S.win); }
+function allLightsOff(){ if (canTrigger()) setAllLightsState(false); }
+function muteBuzzer()  { if (canTrigger()) setMuteBuzzer(); }
+
+function demoWavePir() {
+  const now = Date.now();
+  demoTimers.pirUntil = now + 3500;
+  demoTimers.porchUntil = now + 10000;
+}
+
+setInterval(() => {
+  const now = Date.now();
+  if (espOnline && now - lastEspPacket > 8000) {
+    espOnline = false;
+    updateBadge();
+  }
+  if (!useDemo()) return;
+
+  S.t = parseFloat($('st').value);
+  const rawD = parseInt($('sd').value, 10);
+  S.d = rawD >= 100 ? 999 : rawD;
+  S.g = parseInt($('sg').value, 10);
+
+  const isGasDanger = S.g >= 2000;
+  if (isGasDanger && !demoTimers.prevGasAlert) {
+    S.ga = 1; S.bm = 0; S.door = 1; S.win = 1;
+    demoTimers.doorAuto = false;
+  } else if (!isGasDanger && demoTimers.prevGasAlert) {
+    S.ga = 0; S.bm = 0;
+  }
+  demoTimers.prevGasAlert = isGasDanger;
+
+  $('dt').textContent = S.t.toFixed(1) + ' °C';
+  $('dd').textContent = rawD >= 100 ? '100 cm (clear)' : rawD + ' cm';
+  $('dg').textContent = `${S.g} ppm (${S.ga ? 'HAZARD!' : 'Safe'})`;
+
+  S.p = now < demoTimers.pirUntil ? 1 : 0;
+  if (S.p) {
+    S.porch = 1;
+    demoTimers.porchUntil = now + 10000;
+  } else if (S.porch && now > demoTimers.porchUntil) {
+    S.porch = 0;
+  }
+
+  if (!S.ga) {
+    if (S.d < 15) {
+      S.door = 1; demoTimers.doorAuto = true; demoTimers.doorUntil = now + 5000;
+    } else if (S.door && demoTimers.doorAuto && now > demoTimers.doorUntil) {
+      S.door = 0; demoTimers.doorAuto = false;
+    }
+  }
+  render2D();
+}, 150);
+
+for (let i = 0; i < 4; i++) $('r' + i).onclick = () => toggleRoom(i);
+$('svgDoor').onclick = toggleDoor;
+$('svgWin').onclick = toggleWin;
+
+function pad20(s) { return (s + '                    ').slice(0, 20); }
+
+function render2D() {
+  const names = ['Living Room', 'Bedroom', 'Kitchen', 'Bathroom'];
+  for (let i = 0; i < 4; i++) {
+    const on = !!S.l[i];
+    $('r' + i).classList.toggle('on', on && !(i === 2 && S.ga));
+    $('g' + i).classList.toggle('on', on);
+    $('t' + i).textContent = on ? 'ON' : 'OFF';
+    const b = $('btnL' + i);
+    b.textContent = `${names[i]}: ${on ? 'ON' : 'OFF'}`;
+    b.classList.toggle('on-btn', on);
+  }
+
+  $('r2').classList.toggle('gas-danger', !!S.ga);
+  $('gasHalo').classList.toggle('on', !!S.ga);
+  $('gasDot').setAttribute('fill', S.ga ? '#ef4444' : '#22c55e');
+  $('gasSvgTxt').textContent = S.ga ? `GAS! ${S.g}ppm` : `MQ-2: Safe`;
+
+  $('svgDoor').classList.toggle('open', !!S.door);
+  $('svgWin').classList.toggle('open', !!S.win);
+  $('svgPir').classList.toggle('on', !!S.p);
+  $('svgPg').classList.toggle('on', !!S.porch);
+
+  $('btnDoor').textContent = `Front Door: ${S.door ? 'OPEN' : 'CLOSED'}`;
+  $('btnDoor').classList.toggle('on-btn', !!S.door);
+  $('btnWin').textContent = `Window: ${S.win ? 'OPEN' : 'CLOSED'}`;
+  $('btnWin').classList.toggle('on-btn', !!S.win);
+
+  $('gasBanner').classList.toggle('show', !!S.ga);
+  $('muteBtn').textContent = S.bm ? 'Siren Muted' : 'Mute Siren';
+  $('muteBtn').disabled = !!S.bm;
+  $('gasCard').classList.toggle('alert-k', !!S.ga);
+
+  const h = Math.max(4, Math.min(56, ((S.t - 10) / 35) * 56));
+  const mer = $('mer');
+  mer.setAttribute('y', 128 - h);
+  mer.setAttribute('height', h);
+  const hue = Math.round(215 - Math.max(0, Math.min(35, S.t - 10)) / 35 * 215);
+  mer.style.fill = `hsl(${hue}, 85%, 55%)`;
+
+  const tx = S.t.toFixed(1) + '°C';
+  $('tt').textContent = tx;
+  $('tvt').textContent = S.ga ? 'GAS ALERT!' : tx;
+
+  const vis = $('svgVis');
+  if (S.d <= 40) {
+    vis.style.display = '';
+    vis.setAttribute('transform', `translate(229 ${360 + S.d * 2})`);
+    vis.querySelector('circle').setAttribute('fill', S.d < 15 ? '#ef4444' : '#22c55e');
+  } else {
+    vis.style.display = 'none';
+  }
+
+  $('v-t').textContent = S.t.toFixed(1) + ' °C';
+  $('v-d').textContent = S.d > 99 ? 'none' : S.d + ' cm';
+  $('v-g').textContent = S.ga ? `ALERT (${S.g})` : `${S.g} ppm`;
+  $('v-p').textContent = S.p ? 'MOTION!' : (S.porch ? 'Porch ON' : 'Clear');
+  $('v-door').textContent = S.door ? 'OPEN' : 'CLOSED';
+  $('v-win').textContent = S.win ? 'OPEN' : 'CLOSED';
+
+  const onCount = S.l.reduce((a, b) => a + (b ? 1 : 0), 0);
+  const dStr = S.d < 100 ? String(S.d) : '>99';
+  if (S.ga) {
+    $('lcdMirror').textContent = [
+      pad20('!! GAS LEAK ALERT !!'),
+      pad20('DOOR & WINDOW OPEN  '),
+      pad20(`Gas:${S.g}ppm T:${S.t.toFixed(1)}C`),
+      pad20(S.bm ? 'Siren:MUTED         ' : 'Siren:ACTIVE        ')
+    ].join('\n');
+  } else {
+    $('lcdMirror').textContent = [
+      pad20(`SMART HOME ${S.t.toFixed(1)}C`),
+      pad20(`Door:${S.door ? 'OPEN' : 'CLOSED'} Dist:${dStr}`),
+      pad20(`Window:${S.win ? 'OPEN' : 'CLOSED'} PIR:${S.p ? 1 : 0}`),
+      pad20(`Porch:${S.porch ? 'ON' : 'OFF'} Lgt:${onCount}/4`)
+    ].join('\n');
+  }
+
+  updateTvTexture();
+}
+
+// ======================================================
+// GEMINI VOICE & TEXT AI CONTROLLER
+// ======================================================
+let ttsEnabled = true;
+let recognition = null;
+let isListening = false;
+
+const savedKey = localStorage.getItem('sh_gemini_api_key') || '';
+if (savedKey) $('apiKeyInput').value = savedKey;
+const savedModel = localStorage.getItem('sh_gemini_model');
+if (savedModel && [...$('geminiModel').options].some(o => o.value === savedModel)) {
+  $('geminiModel').value = savedModel;
+} else {
+  $('geminiModel').value = 'gemini-3.5-flash-lite';
+  localStorage.setItem('sh_gemini_model', 'gemini-3.5-flash-lite');
+}
+$('geminiModel').addEventListener('change', () => {
+  localStorage.setItem('sh_gemini_model', $('geminiModel').value);
+});
+
+if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+  $('httpsWarn').classList.add('show');
+}
+
+function saveApiKey() {
+  const key = $('apiKeyInput').value.trim();
+  if (!key) {
+    localStorage.removeItem('sh_gemini_api_key');
+    addChat('sys', 'API key cleared from this browser.');
+    return;
+  }
+  localStorage.setItem('sh_gemini_api_key', key);
+  addChat('sys', 'Gemini API key saved locally in this browser. Ready for voice & text!');
+}
+
+function toggleTts() {
+  ttsEnabled = !ttsEnabled;
+  $('ttsToggle').textContent = ttsEnabled ? 'Speak: ON' : 'Speak: OFF';
+  $('ttsToggle').classList.toggle('on-btn', ttsEnabled);
+  if (!ttsEnabled && window.speechSynthesis) window.speechSynthesis.cancel();
+}
+
+function speakText(text) {
+  if (!ttsEnabled || !window.speechSynthesis || !text) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const hasArabic = /[\u0600-\u06FF]/.test(text);
+    u.lang = hasArabic ? 'ar-EG' : 'en-US';
+    u.rate = 1.05;
+    window.speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+function addChat(role, text) {
+  const box = $('aiChat');
+  const div = document.createElement('div');
+  div.className = `msg ${role}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function runQuickPrompt(text) {
+  $('aiPrompt').value = text;
+  sendAiPrompt();
+}
+
+async function toggleMic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    addChat('sys', 'Voice recognition requires Chrome or Edge. You can still type commands below.');
+    return;
+  }
+  if (isListening && recognition) {
+    recognition.stop();
+    return;
+  }
+  // Explicitly request mic permission first so Chrome/Edge pops up the allow dialog cleanly
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach(t => t.stop());
+    } catch (e) {
+      addChat('sys', 'Microphone blocked by browser/OS (' + e.name + '). Open site permissions (lock icon) -> Allow Microphone.');
+      return;
+    }
+  }
+
+  recognition = new SR();
+  recognition.lang = $('voiceLang').value;
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+
+  recognition.onstart = () => {
+    isListening = true;
+    $('micBtn').classList.add('listening');
+    $('micBtn').textContent = '⏹ Listening...';
+  };
+  recognition.onresult = (event) => {
+    const transcript = event.results[0][0].transcript;
+    $('aiPrompt').value = transcript;
+    sendAiPrompt();
+  };
+  recognition.onerror = (event) => {
+    addChat('sys', `Mic error (${event.error}). Use Chrome or Edge on HTTPS and allow microphone access.`);
+  };
+  recognition.onend = () => {
+    isListening = false;
+    $('micBtn').classList.remove('listening');
+    $('micBtn').textContent = '🎤 Speak';
+  };
+  recognition.start();
+}
+
+const GEMINI_TOOLS = [{
+  functionDeclarations: [
+    {
+      name: 'set_room_light',
+      description: 'Turn a specific room light ON or OFF.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          room: { type: 'STRING', enum: ['living_room', 'bedroom', 'kitchen', 'bathroom'] },
+          state: { type: 'STRING', enum: ['on', 'off'] }
+        },
+        required: ['room', 'state']
+      }
+    },
+    {
+      name: 'set_all_lights',
+      description: 'Turn all four room lights ON or OFF at once.',
+      parameters: {
+        type: 'OBJECT',
+        properties: { state: { type: 'STRING', enum: ['on', 'off'] } },
+        required: ['state']
+      }
+    },
+    {
+      name: 'set_door',
+      description: 'Open or close the smart front door servo.',
+      parameters: {
+        type: 'OBJECT',
+        properties: { state: { type: 'STRING', enum: ['open', 'closed'] } },
+        required: ['state']
+      }
+    },
+    {
+      name: 'set_window',
+      description: 'Open or close the smart front window servo.',
+      parameters: {
+        type: 'OBJECT',
+        properties: { state: { type: 'STRING', enum: ['open', 'closed'] } },
+        required: ['state']
+      }
+    },
+    {
+      name: 'mute_gas_siren',
+      description: 'Silence the kitchen gas leak alarm buzzer.',
+      parameters: { type: 'OBJECT', properties: {} }
+    }
+  ]
+}];
+
+function executeToolCall(name, args) {
+  const roomMap = { living_room: 0, bedroom: 1, kitchen: 2, bathroom: 3 };
+  if (name === 'set_room_light' && args && args.room in roomMap) {
+    const on = args.state === 'on';
+    setRoomState(roomMap[args.room], on);
+    return { ok: true, room: args.room, state: on ? 'on' : 'off' };
+  }
+  if (name === 'set_all_lights' && args) {
+    const on = args.state === 'on';
+    setAllLightsState(on);
+    return { ok: true, all_lights: on ? 'on' : 'off' };
+  }
+  if (name === 'set_door' && args) {
+    const open = args.state === 'open';
+    setDoorState(open);
+    return { ok: true, door: open ? 'open' : 'closed' };
+  }
+  if (name === 'set_window' && args) {
+    const open = args.state === 'open';
+    setWinState(open);
+    return { ok: true, window: open ? 'open' : 'closed' };
+  }
+  if (name === 'mute_gas_siren') {
+    setMuteBuzzer();
+    return { ok: true, siren: 'muted' };
+  }
+  return { ok: false, error: 'Unknown tool' };
+}
+
+function buildSystemInstruction() {
+  const status = {
+    mode: useDemo() ? 'Local Demo' : 'Live ESP32',
+    temperature_C: Number(S.t.toFixed(1)),
+    ultrasonic_door_distance_cm: S.d > 99 ? 'no visitor' : S.d,
+    kitchen_gas_ppm: S.g,
+    gas_leak_alert: !!S.ga,
+    siren_muted: !!S.bm,
+    porch_motion_now: !!S.p,
+    porch_light: S.porch ? 'on' : 'off',
+    front_door: S.door ? 'open' : 'closed',
+    window: S.win ? 'open' : 'closed',
+    lights: {
+      living_room: S.l[0] ? 'on' : 'off',
+      bedroom: S.l[1] ? 'on' : 'off',
+      kitchen: S.l[2] ? 'on' : 'off',
+      bathroom: S.l[3] ? 'on' : 'off'
+    }
+  };
+  return (
+    'You are the AI controller for a 4-room ESP32 smart home (living_room, bedroom, kitchen, bathroom). ' +
+    'Reply in the same language the user used (English or Arabic) in 1-2 short natural sentences suitable for voice playback. ' +
+    'When the user asks to change lights, door, window, or mute the siren, call all relevant tools in parallel. ' +
+    'Live sensor snapshot: ' + JSON.stringify(status)
+  );
+}
+
+async function callGemini(apiKey, model, contents) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: buildSystemInstruction() }] },
+      contents,
+      tools: GEMINI_TOOLS,
+      toolConfig: { functionCallingConfig: { mode: 'AUTO' } }
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+  return data;
+}
+
+async function sendAiPrompt() {
+  const text = $('aiPrompt').value.trim();
+  if (!text) return;
+
+  const apiKey = ($('apiKeyInput').value.trim() || localStorage.getItem('sh_gemini_api_key') || '');
+  if (!apiKey) {
+    addChat('sys', 'Please paste your free Google AI Studio API key first and click Save Key.');
+    $('apiKeyInput').focus();
+    return;
+  }
+
+  const model = $('geminiModel').value;
+  $('aiPrompt').value = '';
+  $('sendAiBtn').disabled = true;
+  addChat('user', text);
+
+  try {
+    const contents = [{ role: 'user', parts: [{ text }] }];
+    const first = await callGemini(apiKey, model, contents);
+    const candidate = first.candidates?.[0];
+    const parts = candidate?.content?.parts || [];
+    const fcParts = parts.filter(p => p.functionCall);
+
+    if (fcParts.length > 0) {
+      const responseParts = [];
+      const summary = [];
+      for (const p of fcParts) {
+        const fc = p.functionCall;
+        const result = executeToolCall(fc.name, fc.args || {});
+        summary.push(`${fc.name}(${Object.values(fc.args || {}).join(', ')})`);
+        const fr = { name: fc.name, response: result };
+        if (fc.id) fr.id = fc.id;
+        responseParts.push({ functionResponse: fr });
+      }
+      addChat('sys', 'Executed -> ' + summary.join(' • '));
+
+      contents.push(candidate.content);
+      contents.push({ role: 'user', parts: responseParts });
+      const second = await callGemini(apiKey, model, contents);
+      const replyParts = second.candidates?.[0]?.content?.parts || [];
+      const replyText = replyParts.map(p => p.text || '').join(' ').trim() || 'Done!';
+      addChat('bot', replyText);
+      speakText(replyText);
+    } else {
+      const replyText = parts.map(p => p.text || '').join(' ').trim() || 'No response from Gemini.';
+      addChat('bot', replyText);
+      speakText(replyText);
+    }
+  } catch (err) {
+    addChat('sys', 'Gemini API Error: ' + err.message);
+  } finally {
+    $('sendAiBtn').disabled = false;
+  }
+}
+
+// ======================================================
+// PROCEDURAL ARCHITECTURAL TEXTURES (CanvasTexture)
+// ======================================================
+function makeWoodTexture(baseHex, grainHex, planks = 6, repeatX = 2, repeatY = 2) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const ph = 256 / planks;
+  for (let i = 0; i < planks; i++) {
+    const shade = (i % 2 === 0 ? 1 : -1) * 7 + (Math.sin(i * 3.1) * 5);
+    ctx.fillStyle = `rgba(${shade > 0 ? 255 : 0},${shade > 0 ? 255 : 0},${shade > 0 ? 255 : 0},${Math.abs(shade) / 255})`;
+    ctx.fillRect(0, i * ph, 256, ph);
+
+    ctx.strokeStyle = grainHex;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.25;
+    for (let g = 0; g < 10; g++) {
+      const y = i * ph + (g + 0.5) * (ph / 10);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(85, y + Math.sin(i + g) * 3, 170, y - Math.cos(i + g) * 3, 256, y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 0.5;
+    ctx.strokeStyle = '#3b2414';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0, i * ph); ctx.lineTo(256, i * ph); ctx.stroke();
+    const seamX = ((i * 97 + 40) % 210) + 20;
+    ctx.beginPath(); ctx.moveTo(seamX, i * ph); ctx.lineTo(seamX, (i + 1) * ph); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+function makeTileTexture(c1, c2, grout, cells = 6, repeatX = 2, repeatY = 2) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  const s = 256 / cells;
+  for (let y = 0; y < cells; y++) {
+    for (let x = 0; x < cells; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? c1 : c2;
+      ctx.fillRect(x * s, y * s, s, s);
+      // subtle marble/stone speckling
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(x * s + 4, y * s + 4, s * 0.45, s * 0.25);
+    }
+  }
+  ctx.strokeStyle = grout;
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= cells; i++) {
+    ctx.beginPath(); ctx.moveTo(i * s, 0); ctx.lineTo(i * s, 256); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i * s); ctx.lineTo(256, i * s); ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+function makeGrassTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#2d4f32';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2400; i++) {
+    const x = (i * 73) % 256;
+    const y = (i * 139 + Math.floor(i / 7)) % 256;
+    ctx.fillStyle = i % 3 === 0 ? '#3a6640' : (i % 3 === 1 ? '#233f28' : '#4a7a4f');
+    ctx.fillRect(x, y, 2, 4);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+function makePlasterTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ebe6dc';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) {
+    const x = (i * 53) % 128;
+    const y = (i * 97) % 128;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(120,110,95,0.08)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+function makeRugTexture(bg, stripe) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 192;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.strokeStyle = stripe;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(12, 12, 232, 168);
+  ctx.lineWidth = 2;
+  for (let x = 28; x < 235; x += 26) {
+    ctx.beginPath(); ctx.moveTo(x, 22); ctx.lineTo(x + 12, 96); ctx.lineTo(x, 170); ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+function makeArtTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 96;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 96);
+  g.addColorStop(0, '#1e3a5f'); g.addColorStop(0.55, '#f59e0b'); g.addColorStop(1, '#7c2d12');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 96);
+  ctx.fillStyle = '#fef3c7'; ctx.beginPath(); ctx.arc(82, 34, 14, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.moveTo(0, 96); ctx.lineTo(42, 48); ctx.lineTo(84, 96); ctx.fill();
+  ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.moveTo(46, 96); ctx.lineTo(92, 54); ctx.lineTo(128, 96); ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+// ======================================================
+// ARCHITECTURAL 3D CUTAWAY SMART HOME (Three.js)
+// ======================================================
+const mount = $('threeMount');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, mount.clientWidth / mount.clientHeight, 0.1, 80);
+camera.position.set(5.4, 5.4, 6.2);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(mount.clientWidth, mount.clientHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.outputEncoding = THREE.sRGBEncoding;
+mount.appendChild(renderer.domElement);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.065;
+controls.maxPolarAngle = Math.PI / 2.08;
+controls.minDistance = 3.0;
+controls.maxDistance = 13.5;
+controls.target.set(0, 0.45, 0.1);
+
+// Environment Lights (Night default so smart lights pop!)
+const hemiLight = new THREE.HemisphereLight(0x8ba8d8, 0x1e293b, 0.48);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xc7dcff, 0.58);
+sunLight.position.set(6.5, 11, 7.5);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.near = 2;
+sunLight.shadow.camera.far = 26;
+sunLight.shadow.camera.left = -5.2;
+sunLight.shadow.camera.right = 5.2;
+sunLight.shadow.camera.top = 5.2;
+sunLight.shadow.camera.bottom = -5.2;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+
+const fillLight = new THREE.DirectionalLight(0x94a3b8, 0.22);
+fillLight.position.set(-6, 5, -5);
+scene.add(fillLight);
+
+let timeMode = 'night';
+function setTimeOfDay(mode) {
+  timeMode = mode;
+  $('btnNight').classList.toggle('active-pill', mode === 'night');
+  $('btnDay').classList.toggle('active-pill', mode === 'day');
+  $('view3dWrap').classList.toggle('day-sky', mode === 'day');
+  if (mode === 'day') {
+    hemiLight.color.setHex(0xe0f2fe);
+    hemiLight.groundColor.setHex(0x6b7280);
+    hemiLight.intensity = 0.95;
+    sunLight.color.setHex(0xfff5e0);
+    sunLight.intensity = 1.45;
+    renderer.toneMappingExposure = 1.05;
+  } else {
+    hemiLight.color.setHex(0x8ba8d8);
+    hemiLight.groundColor.setHex(0x1e293b);
+    hemiLight.intensity = 0.48;
+    sunLight.color.setHex(0xc7dcff);
+    sunLight.intensity = 0.58;
+    renderer.toneMappingExposure = 1.15;
+  }
+}
+
+const clickTargets = [];
+
+// Shared Textures & Materials
+const oakTex = makeWoodTexture('#a8794c', '#5e3c1f', 7, 2, 2);
+const walnutTex = makeWoodTexture('#6b4428', '#361f10', 6, 2, 2);
+const deckTex = makeWoodTexture('#7c5a3c', '#3d2817', 10, 3, 2);
+const kitTileTex = makeTileTexture('#d9dde3', '#cfd5dc', '#94a3b8', 6, 2, 2);
+const bathTileTex = makeTileTexture('#cfe3ea', '#bdd7e1', '#7c9aa6', 8, 2, 2);
+const plasterTex = makePlasterTexture();
+const grassTex = makeGrassTexture();
+
+const wallMat = new THREE.MeshStandardMaterial({ map: plasterTex, roughness: 0.85, metalness: 0.02 });
+const partMat = new THREE.MeshStandardMaterial({ map: plasterTex, color: 0xe6e1d8, roughness: 0.85 });
+const topTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.15 });
+const woodTrimMat = new THREE.MeshStandardMaterial({ map: walnutTex, roughness: 0.55 });
+const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.88, roughness: 0.18 });
+
+function addBox(w, h, d, x, y, z, colorOrMat, opts = {}) {
+  const mat = (colorOrMat && colorOrMat.isMaterial)
+    ? colorOrMat
+    : new THREE.MeshStandardMaterial({
+        color: colorOrMat,
+        map: opts.map || null,
+        roughness: opts.roughness ?? 0.72,
+        metalness: opts.metalness ?? 0.06,
+        transparent: !!opts.transparent,
+        opacity: opts.opacity ?? 1
+      });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  mesh.position.set(x, y, z);
+  if (opts.ry) mesh.rotation.y = opts.ry;
+  mesh.castShadow = opts.castShadow !== false;
+  mesh.receiveShadow = opts.receiveShadow !== false;
+  if (opts.userData) {
+    mesh.userData = opts.userData;
+    clickTargets.push(mesh);
+  }
+  scene.add(mesh);
+  return mesh;
+}
+
+function addWall(w, h, d, x, y, z, mat = wallMat) {
+  addBox(w, h, d, x, y, z, mat);
+  // Crisp dark architectural cutaway cap along top of walls
+  if (y + h / 2 >= 1.5) {
+    addBox(w + 0.004, 0.035, d + 0.004, x, y + h / 2 + 0.015, z, topTrimMat, { castShadow: false });
+  }
+}
+
+// ======================================================
+// LANDSCAPED GROUNDS, DECK & STEPPING STONES
+// ======================================================
+// Ground slab (grass yard with sleek dark architectural plinth edge)
+addBox(7.2, 0.24, 6.2, 0, -0.26, 0.35, 0x1e293b, { roughness: 0.85, castShadow: false });
+addBox(7.05, 0.06, 6.05, 0, -0.12, 0.35, 0xffffff, { map: grassTex, roughness: 0.96, castShadow: false });
+
+// Raised timber foundation deck under house + porch patio
+addBox(4.8, 0.20, 4.1, 0, -0.04, 0.05, 0x3b2f26, { roughness: 0.85 });
+addBox(4.65, 0.06, 3.95, 0, 0.05, 0.05, 0xffffff, { map: deckTex, roughness: 0.78 });
+
+// Stone stepping pathway to front porch
+[1.92, 2.34, 2.76, 3.16].forEach((zPos, idx) => {
+  addBox(0.75, 0.035, 0.30, -0.95 + (idx % 2 === 0 ? 0.03 : -0.03), -0.075, zPos, 0xcbd5e1, { roughness: 0.9, castShadow: false });
+});
+
+// Decorative Landscaping Hedges & Potted Outdoor Plants
+function addBush(x, z, r = 0.26) {
+  const g = new THREE.Group();
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f6e3e, roughness: 0.85 });
+  const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x3e874e, roughness: 0.85 });
+  const m1 = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), leafMat);
+  m1.position.set(0, r * 0.8, 0); m1.castShadow = true; m1.receiveShadow = true;
+  const m2 = new THREE.Mesh(new THREE.DodecahedronGeometry(r * 0.75, 1), leafMat2);
+  m2.position.set(r * 0.5, r * 0.55, r * 0.25); m2.castShadow = true;
+  g.add(m1, m2);
+  g.position.set(x, -0.09, z);
+  scene.add(g);
+}
+addBush(-2.65, 1.35, 0.25);
+addBush(-2.75, 0.65, 0.22);
+addBush(2.65, 1.35, 0.27);
+addBush(2.72, 0.55, 0.23);
+addBush(2.68, -1.75, 0.28);
+addBush(-2.68, -1.75, 0.26);
+
+function addIndoorPlant(x, y, z, scale = 1) {
+  const g = new THREE.Group();
+  const pot = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11 * scale, 0.08 * scale, 0.18 * scale, 14),
+    new THREE.MeshStandardMaterial({ color: 0xd97757, roughness: 0.75 })
+  );
+  pot.position.y = 0.09 * scale; pot.castShadow = true;
+  const soil = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.1 * scale, 0.1 * scale, 0.02, 12),
+    new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.95 })
+  );
+  soil.position.y = 0.175 * scale;
+  g.add(pot, soil);
+  const fMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.7 });
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.085 * scale, 10, 10), fMat);
+    leaf.scale.set(0.7, 1.45, 0.45);
+    leaf.position.set(Math.cos(a) * 0.07 * scale, (0.28 + (i % 2) * 0.07) * scale, Math.sin(a) * 0.07 * scale);
+    leaf.rotation.z = -Math.cos(a) * 0.45;
+    leaf.rotation.x = Math.sin(a) * 0.45;
+    leaf.castShadow = true;
+    g.add(leaf);
+  }
+  g.position.set(x, y, z);
+  scene.add(g);
+}
+
+// ======================================================
+// 4 TEXTURED ROOM FLOORS & CEILING SMART FIXTURES
+// ======================================================
+const roomDefs = [
+  { idx: 0, name: 'Living Room', x: -1.0, z: 0.25, tex: oakTex,      tint: 0xf5e8d6 },
+  { idx: 1, name: 'Bedroom',     x: -1.0, z: -1.25, tex: walnutTex,  tint: 0xe6d5c3 },
+  { idx: 2, name: 'Kitchen',     x: 1.0,  z: 0.25, tex: kitTileTex,  tint: 0xffffff },
+  { idx: 3, name: 'Bathroom',    x: 1.0,  z: -1.25, tex: bathTileTex, tint: 0xf0f9ff }
+];
+
+const roomLights = [];
+const roomOrbs = [];
+const roomFloors = [];
+
+roomDefs.forEach(r => {
+  const mat = new THREE.MeshStandardMaterial({
+    map: r.tex,
+    color: r.tint,
+    roughness: r.idx >= 2 ? 0.35 : 0.65,
+    metalness: r.idx >= 2 ? 0.08 : 0.04
+  });
+  const floor = addBox(1.94, 0.05, 1.44, r.x, 0.095, r.z, mat, {
+    castShadow: false,
+    userData: { type: 'room', idx: r.idx, label: `${r.name} (Click to toggle smart light)` }
+  });
+  roomFloors.push(floor);
+
+  const pt = new THREE.PointLight(0xffcf77, 0, 4.4, 1.65);
+  pt.position.set(r.x, 1.42, r.z);
+  scene.add(pt);
+  roomLights.push(pt);
+
+  // Modern pendant smart-bulb fixture suspended subtly inside room
+  const fixture = new THREE.Group();
+  const shade = new THREE.Mesh(
+    new THREE.ConeGeometry(0.14, 0.11, 20, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5, side: THREE.DoubleSide })
+  );
+  shade.position.y = 1.56;
+  const bulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.065, 16, 16),
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x000000, emissiveIntensity: 2.2 })
+  );
+  bulb.position.y = 1.50;
+  fixture.add(shade, bulb);
+  fixture.position.set(r.x, 0, r.z);
+  scene.add(fixture);
+  roomOrbs.push(bulb);
+});
+
+// ======================================================
+// EXTERIOR & INTERIOR CUTAWAY WALLS
+// ======================================================
+const WH = 1.55, WY = 0.11 + WH / 2, WT = 0.10;
+addWall(4.10, WH, WT, 0, WY, -2.0);
+addWall(WT, WH, 3.10, -2.0, WY, -0.5);
+addWall(WT, WH, 3.10, 2.0, WY, -0.5);
+
+// Front facade wall with architectural door & window cutouts
+addWall(0.64, WH, WT, -1.7, WY, 1.0);
+addWall(0.84, 0.34, WT, -1.0, 1.49, 1.0);
+addWall(1.22, WH, WT, 0.0, WY, 1.0);
+addWall(0.94, 0.44, WT, 1.05, 0.33, 1.0);
+addWall(0.94, 0.34, WT, 1.05, 1.49, 1.0);
+addWall(0.54, WH, WT, 1.75, WY, 1.0);
+
+// Architectural cedar wood-slat accent panel on front wall between door & window
+for (let i = 0; i < 6; i++) {
+  addBox(0.06, 1.38, 0.03, -0.52 + i * 0.095, 0.86, 1.06, woodTrimMat);
+}
+
+// Interior partition walls (with doorways)
+addWall(1.20, WH, 0.075, -1.40, WY, -0.5, partMat);
+addWall(0.50, WH, 0.075, 0.25, WY, -0.5, partMat);
+addWall(0.90, WH, 0.075, 1.55, WY, -0.5, partMat);
+addWall(0.075, WH, 2.10, 0.0, WY, -0.95, partMat);
+addWall(0.075, WH, 0.30, 0.0, WY, 0.85, partMat);
+
+// ======================================================
+// MODERN DETAILED FURNITURE (ALL 4 ROOMS)
+// ======================================================
+const FY = 0.12; // floor surface Y
+
+// --- 1. LIVING ROOM (x: -2..0, z: -0.5..1.0) ---
+// Woven area rug
+addBox(1.32, 0.012, 0.92, -1.12, FY + 0.006, 0.28, 0xffffff, {
+  map: makeRugTexture('#334155', '#94a3b8'), roughness: 0.95, castShadow: false
+});
+// L-Shaped Modern Sectional Sofa
+const sofaMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
+const cushionMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+addBox(1.06, 0.20, 0.42, -1.32, FY + 0.10, 0.56, sofaMat);   // main base
+addBox(1.06, 0.28, 0.11, -1.32, FY + 0.30, 0.72, sofaMat);   // back rest
+addBox(0.11, 0.22, 0.42, -1.80, FY + 0.22, 0.56, sofaMat);   // left arm
+addBox(0.38, 0.20, 0.68, -1.66, FY + 0.10, 0.18, sofaMat);   // chaise section
+addBox(0.11, 0.28, 0.68, -1.80, FY + 0.30, 0.18, sofaMat);   // chaise side back
+// Throw pillows
+addBox(0.16, 0.16, 0.08, -1.62, FY + 0.28, 0.62, 0xf59e0b, { ry: 0.3 });
+addBox(0.16, 0.16, 0.08, -1.04, FY + 0.28, 0.62, 0x38bdf8, { ry: -0.25 });
+// Walnut & Glass Coffee Table
+addBox(0.62, 0.03, 0.34, -1.08, FY + 0.19, 0.16, 0x94a3b8, { transparent: true, opacity: 0.48, roughness: 0.1, metalness: 0.2 });
+addBox(0.58, 0.03, 0.30, -1.08, FY + 0.09, 0.16, woodTrimMat);
+[[-0.27, -0.13], [0.27, -0.13], [-0.27, 0.13], [0.27, 0.13]].forEach(([dx, dz]) => {
+  addBox(0.03, 0.19, 0.03, -1.08 + dx, FY + 0.095, 0.16 + dz, 0x1e293b);
+});
+// Sleek Media Console under Smart TV
+addBox(1.02, 0.24, 0.26, -1.34, FY + 0.12, -0.32, woodTrimMat);
+addBox(0.96, 0.03, 0.24, -1.34, FY + 0.25, -0.32, 0xf8fafc, { roughness: 0.3 });
+addIndoorPlant(-0.30, FY, -0.26, 1.15);
+
+// --- 2. BEDROOM (x: -2..0, z: -2.0..-0.5) ---
+addBox(1.18, 0.012, 0.96, -1.16, FY + 0.006, -1.25, 0xffffff, {
+  map: makeRugTexture('#475569', '#cbd5e1'), roughness: 0.95, castShadow: false
+});
+// Platform Bed + Headboard + Duvet + Pillows
+addBox(1.06, 0.14, 0.84, -1.36, FY + 0.07, -1.32, woodTrimMat);
+addBox(0.08, 0.56, 0.88, -1.88, FY + 0.28, -1.32, 0x334155, { roughness: 0.82 });
+addBox(0.96, 0.14, 0.78, -1.36, FY + 0.20, -1.32, 0xf8fafc, { roughness: 0.85 }); // mattress
+addBox(0.72, 0.15, 0.80, -1.23, FY + 0.21, -1.32, 0x3b82f6, { roughness: 0.88 }); // duvet
+addBox(0.20, 0.155, 0.81, -0.98, FY + 0.212, -1.32, 0x1d4ed8, { roughness: 0.9 }); // folded throw
+addBox(0.20, 0.09, 0.30, -1.72, FY + 0.31, -1.50, 0xfef3c7, { roughness: 0.9 }); // pillow 1
+addBox(0.20, 0.09, 0.30, -1.72, FY + 0.31, -1.14, 0xfef3c7, { roughness: 0.9 }); // pillow 2
+// Two Nightstands + Mini Lamps
+[-1.82, -0.82].forEach(zPos => {
+  addBox(0.28, 0.24, 0.26, -1.76, FY + 0.12, zPos, woodTrimMat);
+  const lampShade = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.08, 0.11, 14),
+    new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 0.25 })
+  );
+  lampShade.position.set(-1.76, FY + 0.33, zPos);
+  scene.add(lampShade);
+});
+// Wardrobe Closet + Framed Wall Art
+addBox(0.68, 1.15, 0.34, -0.45, FY + 0.575, -1.76, 0xe2e8f0, { roughness: 0.5 });
+addBox(0.02, 0.26, 0.02, -0.48, FY + 0.58, -1.58, chromeMat);
+addBox(0.02, 0.26, 0.02, -0.42, FY + 0.58, -1.58, chromeMat);
+addBox(0.62, 0.44, 0.03, -1.35, FY + 0.88, -1.93, 0x1e293b);
+const artMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.36), new THREE.MeshBasicMaterial({ map: makeArtTexture() }));
+artMesh.position.set(-1.35, FY + 0.88, -1.91);
+scene.add(artMesh);
+
+// --- 3. KITCHEN (x: 0..2, z: -0.5..1.0) ---
+const cabMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
+const counterMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.25, metalness: 0.08 });
+// Back counter run + L-return along right wall
+addBox(1.30, 0.44, 0.36, 1.24, FY + 0.22, -0.27, cabMat);
+addBox(1.34, 0.04, 0.40, 1.24, FY + 0.46, -0.27, counterMat);
+addBox(0.36, 0.44, 0.86, 1.72, FY + 0.22, 0.32, cabMat);
+addBox(0.40, 0.04, 0.90, 1.72, FY + 0.46, 0.32, counterMat);
+// Stainless Steel Refrigerator
+addBox(0.44, 1.12, 0.42, 0.34, FY + 0.56, -0.24, 0xcbd5e1, { metalness: 0.65, roughness: 0.28 });
+addBox(0.02, 0.36, 0.03, 0.50, FY + 0.72, -0.02, chromeMat);
+addBox(0.02, 0.24, 0.03, 0.50, FY + 0.28, -0.02, chromeMat);
+// 4-Burner Glass Cooktop + Range Hood
+addBox(0.44, 0.02, 0.30, 1.18, FY + 0.49, -0.26, 0x0f172a, { roughness: 0.15 });
+[[-0.11, -0.07], [0.11, -0.07], [-0.11, 0.07], [0.11, 0.07]].forEach(([dx, dz]) => {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.03, 0.045, 16),
+    new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(1.18 + dx, FY + 0.502, -0.26 + dz);
+  scene.add(ring);
+});
+addBox(0.48, 0.09, 0.32, 1.18, FY + 1.05, -0.28, chromeMat);
+addBox(0.18, 0.40, 0.18, 1.18, FY + 1.28, -0.34, chromeMat);
+// Kitchen Sink + Faucet
+addBox(0.24, 0.02, 0.34, 1.72, FY + 0.485, 0.30, 0x64748b, { metalness: 0.7, roughness: 0.25 });
+addBox(0.03, 0.14, 0.03, 1.86, FY + 0.55, 0.30, chromeMat);
+addBox(0.09, 0.025, 0.025, 1.81, FY + 0.61, 0.30, chromeMat);
+// Small Kitchen Island + 2 Bar Stools
+addBox(0.66, 0.42, 0.36, 0.72, FY + 0.21, 0.44, woodTrimMat);
+addBox(0.72, 0.04, 0.42, 0.72, FY + 0.44, 0.44, counterMat);
+[0.54, 0.90].forEach(sx => {
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.28, 10), chromeMat);
+  leg.position.set(sx, FY + 0.14, 0.76);
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 14), new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 }));
+  seat.position.set(sx, FY + 0.29, 0.76);
+  scene.add(leg, seat);
+});
+
+// --- 4. BATHROOM (x: 0..2, z: -2.0..-0.5) ---
+// Freestanding Soaking Tub + Chrome Spout
+addBox(0.92, 0.34, 0.48, 1.40, FY + 0.17, -1.66, 0xf8fafc, { roughness: 0.2 });
+addBox(0.80, 0.04, 0.36, 1.40, FY + 0.33, -1.66, 0x38bdf8, { transparent: true, opacity: 0.55, roughness: 0.1 });
+addBox(0.03, 0.22, 0.03, 1.86, FY + 0.38, -1.66, chromeMat);
+// Floating Wood Vanity + Sink Basin + Illuminated Mirror
+addBox(0.62, 0.32, 0.34, 0.48, FY + 0.24, -1.74, woodTrimMat);
+addBox(0.66, 0.04, 0.38, 0.48, FY + 0.42, -1.74, counterMat);
+const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.10, 0.08, 18), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15 }));
+basin.position.set(0.48, FY + 0.47, -1.74);
+scene.add(basin);
+addBox(0.56, 0.48, 0.03, 0.48, FY + 0.92, -1.92, 0xe0f2fe, { metalness: 0.85, roughness: 0.08 });
+// Modern Toilet
+addBox(0.24, 0.38, 0.14, 1.72, FY + 0.19, -0.84, 0xf8fafc, { roughness: 0.2 });
+const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.24, 16), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 }));
+bowl.position.set(1.56, FY + 0.12, -0.84);
+scene.add(bowl);
+addIndoorPlant(0.24, FY, -0.82, 0.8);
+
+// ======================================================
+// MQ-2 GAS SENSOR + VOLUMETRIC RISING SMOKE PUFFS
+// ======================================================
+addBox(0.16, 0.18, 0.06, 1.91, 1.28, -0.15, 0x1e293b);
+const gasLedMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(0.045, 12, 12),
+  new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.2 })
+);
+gasLedMesh.position.set(1.86, 1.28, -0.15);
+scene.add(gasLedMesh);
+
+const gasAlarmLight = new THREE.PointLight(0xef4444, 0, 4.8, 1.5);
+gasAlarmLight.position.set(1.20, 1.25, 0.10);
+scene.add(gasAlarmLight);
+
+const gasCloudGroup = new THREE.Group();
+const smokePuffs = [];
+const cloudMat = new THREE.MeshStandardMaterial({
+  color: 0xef4444, emissive: 0x7f1d1d, transparent: true, opacity: 0.42, roughness: 0.95
+});
+for (let i = 0; i < 6; i++) {
+  const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14 + (i % 3) * 0.04, 1), cloudMat);
+  puff.userData.phase = i / 6;
+  puff.userData.ox = (Math.sin(i * 2.3) * 0.16);
+  puff.userData.oz = (Math.cos(i * 1.9) * 0.14);
+  gasCloudGroup.add(puff);
+  smokePuffs.push(puff);
+}
+gasCloudGroup.position.set(1.18, FY + 0.55, -0.24);
+gasCloudGroup.visible = false;
+scene.add(gasCloudGroup);
+
+// ======================================================
+// LIVE SMART TV (LCD 20x4) IN LIVING ROOM
+// ======================================================
+const tvCanvas = document.createElement('canvas');
+tvCanvas.width = 256; tvCanvas.height = 96;
+const tvCtx = tvCanvas.getContext('2d');
+const tvTex = new THREE.CanvasTexture(tvCanvas);
+
+function updateTvTexture() {
+  tvCtx.fillStyle = S.ga ? '#3b0a0a' : '#06261a';
+  tvCtx.fillRect(0, 0, 256, 96);
+  tvCtx.strokeStyle = S.ga ? '#ef4444' : '#10b981';
+  tvCtx.lineWidth = 4;
+  tvCtx.strokeRect(2, 2, 252, 92);
+  tvCtx.fillStyle = S.ga ? '#fecaca' : '#7dff9b';
+  tvCtx.font = 'bold 20px monospace';
+  if (S.ga) {
+    tvCtx.fillText('!! GAS ALERT !!', 26, 32);
+    tvCtx.font = '16px monospace';
+    tvCtx.fillText('VENTILATING HOUSE', 24, 58);
+    tvCtx.fillText(`Level: ${S.g} ppm`, 24, 80);
+  } else {
+    tvCtx.fillText(`SMART HOME ${S.t.toFixed(1)}C`, 12, 28);
+    tvCtx.font = '16px monospace';
+    tvCtx.fillText(`Door:${S.door ? 'OPEN  ' : 'CLOSED'} Win:${S.win ? 'OPN' : 'CLS'}`, 12, 54);
+    const onC = S.l.reduce((a, b) => a + (b ? 1 : 0), 0);
+    tvCtx.fillText(`Porch:${S.porch ? 'ON ' : 'OFF'} Lgt:${onC}/4`, 12, 78);
+  }
+  tvTex.needsUpdate = true;
+}
+
+addBox(0.92, 0.42, 0.05, -1.34, 0.94, -0.44, 0x0f172a, { roughness: 0.3, metalness: 0.4 });
+const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.34), new THREE.MeshBasicMaterial({ map: tvTex }));
+tvScreen.position.set(-1.34, 0.94, -0.412);
+scene.add(tvScreen);
+
+// ======================================================
+// REALISTIC FRAMED FRONT DOOR & MULLIONED WINDOW
+// ======================================================
+// Door Frame
+addBox(0.05, 1.24, 0.13, -1.40, FY + 0.62, 1.0, 0x1e293b);
+addBox(0.05, 1.24, 0.13, -0.60, FY + 0.62, 1.0, 0x1e293b);
+addBox(0.85, 0.05, 0.13, -1.00, FY + 1.22, 1.0, 0x1e293b);
+
+const doorPivot = new THREE.Group();
+doorPivot.position.set(-1.38, FY, 1.0);
+scene.add(doorPivot);
+const doorMesh = new THREE.Mesh(
+  new THREE.BoxGeometry(0.76, 1.19, 0.06),
+  new THREE.MeshStandardMaterial({ map: walnutTex, roughness: 0.48 })
+);
+doorMesh.position.set(0.38, 0.595, 0);
+doorMesh.castShadow = true;
+doorMesh.userData = { type: 'door', label: 'Smart Front Door (Click to Open/Close)' };
+doorPivot.add(doorMesh);
+clickTargets.push(doorMesh);
+
+// Frosted vertical glass insert + modern bar handle on front door
+const doorGlass = new THREE.Mesh(
+  new THREE.BoxGeometry(0.14, 0.84, 0.07),
+  new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.55, roughness: 0.1 })
+);
+doorGlass.position.set(0.24, 0.62, 0);
+doorPivot.add(doorGlass);
+const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.28, 10), chromeMat);
+handleBar.position.set(0.65, 0.56, 0.055);
+doorPivot.add(handleBar);
+
+// Window Frame & Swinging Glass Sash
+addBox(0.96, 0.05, 0.13, 1.05, FY + 0.43, 1.0, 0x1e293b);
+addBox(0.96, 0.05, 0.13, 1.05, FY + 1.21, 1.0, 0x1e293b);
+addBox(0.05, 0.82, 0.13, 0.59, FY + 0.82, 1.0, 0x1e293b);
+addBox(0.05, 0.82, 0.13, 1.51, FY + 0.82, 1.0, 0x1e293b);
+
+const winPivot = new THREE.Group();
+winPivot.position.set(0.61, FY + 0.45, 1.0);
+scene.add(winPivot);
+const winGlass = new THREE.Mesh(
+  new THREE.BoxGeometry(0.88, 0.74, 0.03),
+  new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.36, roughness: 0.08, metalness: 0.3 })
+);
+winGlass.position.set(0.44, 0.37, 0);
+winGlass.userData = { type: 'win', label: 'Smart Window (Click to Open/Close)' };
+winPivot.add(winGlass);
+clickTargets.push(winGlass);
+// Window Mullions
+const mulV = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.74, 0.045), topTrimMat);
+mulV.position.set(0.44, 0.37, 0);
+const mulH = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.03, 0.045), topTrimMat);
+mulH.position.set(0.44, 0.37, 0);
+winPivot.add(mulV, mulH);
+
+// ======================================================
+// MODERN SLATTED PORCH CANOPY, PIR & 3D VISITOR
+// ======================================================
+addBox(1.42, 0.07, 0.78, -1.0, 1.56, 1.42, 0x1e293b);
+addBox(1.30, 0.03, 0.68, -1.0, 1.52, 1.42, woodTrimMat);
+// Two sleek dark metal canopy posts
+addBox(0.06, 1.48, 0.06, -1.66, 0.81, 1.76, 0x1e293b);
+addBox(0.06, 1.48, 0.06, -0.34, 0.81, 1.76, 0x1e293b);
+// Welcome Doormat
+addBox(0.76, 0.02, 0.44, -1.0, 0.09, 1.42, 0x92400e, { roughness: 0.95 });
+
+const porchLight = new THREE.PointLight(0xffe082, 0, 3.8, 1.7);
+porchLight.position.set(-1.0, 1.42, 1.42);
+scene.add(porchLight);
+const porchBulb = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.07, 0.07, 0.03, 16),
+  new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x000000, emissiveIntensity: 2.0 })
+);
+porchBulb.position.set(-1.0, 1.50, 1.42);
+scene.add(porchBulb);
+
+const pirRingMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, side: THREE.DoubleSide });
+const pirRing = new THREE.Mesh(new THREE.RingGeometry(0.14, 0.22, 32), pirRingMat);
+pirRing.rotation.x = -Math.PI / 2;
+pirRing.position.set(-1.0, 0.11, 1.42);
+scene.add(pirRing);
+
+// HC-SR04 Sensor & Stylized 3D Visitor
+addBox(0.26, 0.11, 0.06, -0.34, 0.56, 1.07, 0x1d4ed8);
+const visitorGroup = new THREE.Group();
+const vCoatMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.45 });
+const vHeadMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 });
+const vBody = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.14, 0.48, 18), vCoatMat);
+vBody.position.y = 0.28; vBody.castShadow = true;
+const vHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 18, 18), vHeadMat);
+vHead.position.y = 0.64; vHead.castShadow = true;
+visitorGroup.add(vBody, vHead);
+visitorGroup.position.set(-0.88, -0.05, 2.5);
+visitorGroup.visible = false;
+scene.add(visitorGroup);
+
+// ======================================================
+// INTERACTION RAYCASTER & CAMERA PRESETS
+// ======================================================
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downPos = { x: 0, y: 0 };
+
+function updatePointer(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  downPos = { x: e.clientX, y: e.clientY };
+});
+
+renderer.domElement.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse') return;
+  updatePointer(e);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(clickTargets, false);
+  if (hits.length > 0) {
+    $('hoverTip').textContent = hits[0].object.userData.label;
+    renderer.domElement.style.cursor = 'pointer';
+  } else {
+    $('hoverTip').textContent = 'Ready';
+    renderer.domElement.style.cursor = 'grab';
+  }
+});
+
+renderer.domElement.addEventListener('pointerup', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+  if (moved > 8) return;
+  updatePointer(e);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(clickTargets, false);
+  if (hits.length > 0) {
+    const u = hits[0].object.userData;
+    if (u.type === 'room') toggleRoom(u.idx);
+    else if (u.type === 'door') toggleDoor();
+    else if (u.type === 'win') toggleWin();
+  }
+});
+
+function setCamera(preset) {
+  if (preset === 'iso') {
+    camera.position.set(5.4, 5.4, 6.2);
+    controls.target.set(0, 0.45, 0.1);
+  } else if (preset === 'top') {
+    camera.position.set(0, 8.2, 0.9);
+    controls.target.set(0, 0, -0.1);
+  } else if (preset === 'front') {
+    camera.position.set(-1.3, 2.2, 5.6);
+    controls.target.set(-0.2, 0.65, 0.6);
+  } else if (preset === 'interior') {
+    camera.position.set(-3.6, 3.6, 3.8);
+    controls.target.set(0.1, 0.5, -0.3);
+  }
+  controls.update();
+}
+
+function setView(mode) {
+  $('btnView3D').classList.toggle('active', mode === '3d');
+  $('btnView2D').classList.toggle('active', mode === '2d');
+  $('btnViewSplit').classList.toggle('active', mode === 'split');
+
+  $('view3dWrap').classList.toggle('hidden', mode === '2d');
+  $('view2dWrap').classList.toggle('hidden', mode === '3d');
+  $('viewsWrap').classList.toggle('split', mode === 'split');
+  setTimeout(resize3D, 30);
+}
+
+function resize3D() {
+  if (!mount.clientWidth || !mount.clientHeight) return;
+  camera.aspect = mount.clientWidth / mount.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(mount.clientWidth, mount.clientHeight);
+}
+window.addEventListener('resize', resize3D);
+
+// ======================================================
+// 60 FPS ANIMATION LOOP
+// ======================================================
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const elapsed = clock.getElapsedTime();
+
+  const targetDoor = S.door ? Math.PI / 2 : 0;
+  const targetWin = S.win ? (Math.PI * 0.42) : 0;
+  doorPivot.rotation.y += (targetDoor - doorPivot.rotation.y) * Math.min(1, dt * 8);
+  winPivot.rotation.y += (targetWin - winPivot.rotation.y) * Math.min(1, dt * 8);
+
+  const litIntensity = timeMode === 'day' ? 1.15 : 2.1;
+  for (let i = 0; i < 4; i++) {
+    const on = !!S.l[i];
+    const targetI = on ? litIntensity : 0;
+    roomLights[i].intensity += (targetI - roomLights[i].intensity) * Math.min(1, dt * 10);
+    roomOrbs[i].material.emissive.setHex(on ? 0xffd166 : 0x000000);
+    roomOrbs[i].material.color.setHex(on ? 0xfff8dc : 0x64748b);
+    if (i === 2 && S.ga) {
+      roomFloors[i].material.emissive.setHex(0x450a0a);
+    } else {
+      roomFloors[i].material.emissive.setHex(on ? 0x1a1306 : 0x000000);
+    }
+  }
+
+  if (S.ga) {
+    gasCloudGroup.visible = true;
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 7);
+    gasAlarmLight.intensity = 0.8 + pulse * 2.5;
+    smokePuffs.forEach(p => {
+      const cyc = (elapsed * 0.45 + p.userData.phase) % 1;
+      p.position.set(p.userData.ox * (1 + cyc), cyc * 0.85, p.userData.oz * (1 + cyc));
+      p.scale.setScalar(0.6 + cyc * 1.15);
+    });
+    gasLedMesh.material.color.setHex(0xef4444);
+    gasLedMesh.material.emissive.setHex(0xef4444);
+  } else {
+    gasCloudGroup.visible = false;
+    gasAlarmLight.intensity = 0;
+    gasLedMesh.material.color.setHex(0x22c55e);
+    gasLedMesh.material.emissive.setHex(0x22c55e);
+  }
+
+  const targetPorch = S.porch ? 2.2 : 0;
+  porchLight.intensity += (targetPorch - porchLight.intensity) * Math.min(1, dt * 10);
+  porchBulb.material.emissive.setHex(S.porch ? 0xffe082 : 0x000000);
+  if (S.p) {
+    const pulse = (elapsed * 1.4) % 1;
+    pirRing.scale.setScalar(0.6 + pulse * 2.4);
+    pirRingMat.opacity = (1 - pulse) * 0.85;
+  } else {
+    pirRingMat.opacity = 0;
+  }
+
+  if (S.d <= 40) {
+    visitorGroup.visible = true;
+    const targetZ = 1.48 + (S.d / 40) * 1.65;
+    visitorGroup.position.z += (targetZ - visitorGroup.position.z) * Math.min(1, dt * 10);
+    visitorGroup.position.y = -0.05 + Math.abs(Math.sin(elapsed * 6)) * 0.03;
+    vCoatMat.color.setHex(S.d < 15 ? 0xef4444 : 0x22c55e);
+  } else {
+    visitorGroup.visible = false;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+render2D();
+connectMqtt();
+animate();
+</script>
+</body>
+</html>
